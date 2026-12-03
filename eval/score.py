@@ -22,7 +22,7 @@ import pipeline as pl
 
 CASES = [19, 20, 21, 22, 23]
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out", "candcache")
-DATA = os.environ.get("BRANCHSEED_DATA", "/Users/rastinabbaspour/Downloads/TORALIS CHALLENGE ")
+DATA = os.environ.get("BRANCHSEED_DATA", "data")
 TOL_MM = 6.0
 
 

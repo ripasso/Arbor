@@ -18,7 +18,7 @@ import diag
 import pipeline as pl
 
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out", "diagcache")
-DATA = os.environ.get("BRANCHSEED_DATA", "/Users/rastinabbaspour/Downloads/TORALIS CHALLENGE ")
+DATA = os.environ.get("BRANCHSEED_DATA", "data")
 CASES = [19, 20, 21, 22, 23]
 
 

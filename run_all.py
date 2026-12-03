@@ -4,7 +4,7 @@ import resource
 from pipeline import process_case, to_prediction
 from export import export_case, write_atlas
 
-DATA = "/Users/rastinabbaspour/Downloads/TORALIS CHALLENGE "
+DATA = os.environ.get("BRANCHSEED_DATA", "data")
 OUT  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 ASSETS = os.path.join(OUT, "assets")
 PRED = os.path.join(OUT, "predictions")

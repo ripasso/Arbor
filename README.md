@@ -1,43 +1,108 @@
-# Arbor: branchseed challenge
+<h1 align="center">Arbor</h1>
 
-Given a CT volume and a binary mask of the parent abdominal aorta only, this
-finds every artery that leaves that aorta and reports each one as a separate
-daughter instance: the centre of its opening, a seed 5 mm along it, its initial
-direction and its local lumen radius, in physical millimetres.
+<p align="center">
+  <b>Finds every artery branching off the abdominal aorta in a CT scan, and measures each one, in about ten seconds on a laptop CPU.</b>
+</p>
 
-Classical image processing throughout. No training data, no GPU, no network
-access, no per-case parameters.
+<p align="center">
+  <a href="https://github.com/ripasso/Arbor/actions/workflows/ci.yml"><img src="https://github.com/ripasso/Arbor/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3-3776ab" alt="Python 3">
+  <img src="https://img.shields.io/badge/approach-classical%20CV%2C%20no%20training%20data-6e7781" alt="Classical computer vision, no training data">
+</p>
 
-## Results for given dataset
-https://ripasso.github.io/Arbor/
+<p align="center">
+  <a href="https://ripasso.github.io/Arbor/"><b>Results site</b></a> ·
+  <a href="https://www.youtube.com/watch?v=onATyIupc-U"><b>Demo video</b></a>
+</p>
 
-# Demo
-https://www.youtube.com/watch?v=onATyIupc-U
+<p align="center">
+  <img src="docs/images/results-site.png" alt="Arbor results site: the aortic wall cut open and flattened, with each branch opening visible as a dark mark" width="900">
+</p>
 
-## Setup
+Built for the Branchseed challenge (Toralis Labs) with Rastin Abbaspour and Usman Olamide.
 
+---
+
+## The problem
+
+If a branch artery is missed during aortic stent grafting, the graft can cut off blood to a kidney or the gut. Surgeons find these branches by scrolling through hundreds of CT slices and judging by eye. Arbor gives the team a measured list of every branch before they go in.
+
+## What it does
+
+Given a CT angiogram and a binary mask of the abdominal aorta, Arbor reports every artery that leaves the aorta, each as its own instance:
+
+- **Where it starts.** It gives the centre of the opening (ostium) in physical millimetres, not voxel indices.
+- **Where to start tracing.** It gives a seed point 5 mm along the vessel and the vessel's initial direction as a unit vector.
+- **How big it is.** It gives the local lumen radius.
+- **Why.** Every detection is drawn on a flattened map of the aortic wall, and every rejected candidate is logged with the filter that removed it, so a clinician can check each decision.
+
+<p align="center">
+  <img src="docs/images/detections.png" alt="Every detected branch shown in its own CT plane, and all 25 aortas flattened side by side with detections marked" width="900">
+</p>
+
+## How it works
+
+The core idea is to **cut the aorta open and flatten it**. Once the wall is a 2D map, with depth down the aorta on one axis and clock position on the other, finding branches becomes a matter of reading marks on a map.
+
+```mermaid
+flowchart LR
+    A["CT volume +<br/>aorta mask"] --> B["Clean mask,<br/>fit centreline"]
+    B --> C["Unwrap the wall<br/>into a 2D map"]
+    C --> D["Per-scan contrast<br/>threshold ladder"]
+    D --> E["Grow outward from<br/>the wall in distance order"]
+    E --> F["Split forks, trace<br/>10 mm to first bifurcation"]
+    F --> G["Physiological filters<br/>(each refusal logged)"]
+    G --> H["prediction.json<br/>+ audit figures"]
 ```
+
+| Stage | What happens | Code |
+|---|---|---|
+| Load | Reads NIfTI and sniffs the gzip magic bytes, because part of the dataset ships compressed under a plain `.nii` name | [`bsio.py`](bsio.py) |
+| Geometry | Cleans the mask, fits the centreline and rotation-minimising frames, then unwraps the wall | [`aorta.py`](aorta.py) |
+| Detection | Aortic brightness runs from about 85 to 580 HU across patients, so a fixed threshold fails. A threshold ladder walks down from the lumen's own brightness, and each bright patch touching the wall becomes a candidate ostium | [`branches.py`](branches.py) |
+| Pipeline | Ties geometry and detection together. All filter thresholds live in one `DEFAULTS` dict so they can be stated, argued with and swept | [`pipeline.py`](pipeline.py) |
+| Figures and site | Builds the unwrapped maps, CT sprites and the results page, entirely from pipeline output | [`export.py`](export.py), [`publish.py`](publish.py) |
+| Evaluation | Scores a filter setting in milliseconds against the reference, sweeps thresholds, and diagnoses each miss | [`eval/`](eval/) |
+
+## Engineering decisions
+
+- **Classical image processing, no ML.** We had no training data and no GPU, and the result had to be explainable. NumPy, SciPy and scikit-image are enough, and every output can be traced back to a threshold.
+- **Labels grow outward in strict distance order.** This keeps neighbouring branches separate and stops leaks into surrounding tissue from spreading.
+- **Thresholds are chosen from distributions, not hunches.** `eval/sweep.py` dumps every candidate with its measurements, labelled by whether a reference branch claims it, so a filter change is judged against data.
+- **We refuse rather than guess.** If a scan's aorta is not opacified, the output carries a `quality` block that says so. A case with no eligible branch returns an empty list.
+
+## Results
+
+On all 25 CT angiograms: **171 branches returned, 646 candidates refused** (each with a reason), a **13 s median runtime** (24 s worst case) on one CPU core, and no per-case tuning.
+
+Against the challenge's draft reference annotations (5 cases, 19 branches, described by their authors as not yet expert-reviewed):
+
+| Metric | Value |
+|---|---|
+| Precision / Recall / F1 | 0.54 / 0.68 / 0.61 |
+| Median ostium error | 1.47 mm |
+| Median seed error | 0.69 mm |
+| Median direction error | 18.8° |
+| Median radius error | 0.54 mm |
+
+The full breakdown is in [`scores.json`](scores.json) and on the [results site](https://ripasso.github.io/Arbor/).
+
+## Run locally
+
+```bash
+git clone https://github.com/ripasso/Arbor.git
+cd Arbor
 pip install -r requirements.txt
-```
-
-## Run
-
-```
 python run.py --image image.nii.gz --aorta-mask aorta_mask.nii.gz --output prediction.json
 ```
 
-`--case-id` is optional; without it the case takes the name of the folder the
-image sits in. Volumes may be `.nii` or `.nii.gz`, and the loader sniffs the
-file rather than trusting the extension, because part of the development set
-ships gzip-compressed under a plain `.nii` name.
+| Command | Purpose |
+|---|---|
+| `python run.py --image … --aorta-mask … --output …` | One case. `--case-id` is optional and defaults to the image's folder name |
+| `BRANCHSEED_DATA=path/to/cases python run_all.py` | Every case, plus the figures, written to `out/` |
+| `python publish.py` | Rebuild `site/` from `out/` |
 
-To reproduce the whole development set and the figures:
-
-```
-python run_all.py            # writes out/predictions/*.json and out/assets/*
-```
-
-## Output
+### Output
 
 ```json
 {
@@ -56,25 +121,24 @@ python run_all.py            # writes out/predictions/*.json and out/assets/*
 }
 ```
 
-A case whose parent lumen is not opacified also carries a `quality` block saying
-so, since on such a study nothing below the wall can be separated from muscle by
-brightness and the output is a best effort under a much higher bar.
+Coordinates are in the physical (LPS) frame that `SimpleITK.TransformIndexToPhysicalPoint` returns. `direction_xyz` is a unit vector pointing from the opening into the branch.
 
-Coordinates are in the physical frame `SimpleITK.TransformIndexToPhysicalPoint`
-returns, not voxel indices. `direction_xyz` is a unit vector pointing from the
-opening into the daughter. Each real daughter appears once. A case with no
-eligible daughter returns an empty `daughters` list rather than a guess.
+## Limitations
 
-## Inspiration
-A missed branch artery during aortic stent grafting can cut off blood to a kidney. Surgeons find these branches by manually scrolling CT scans and estimating by eye. Arbor gives a complete, measured inventory of every branch in seconds, so the surgical team walks in with every vessel accounted for.
+- **Low-contrast scans are the weak spot.** On noisy, poorly opacified studies the detector over-calls. A separate brightness floor for these weak studies cut case 22's false positives from 12 to 2, but precision there is still lower.
+- **The reference set is small and still a draft.** The scores above come from 5 annotated cases.
 
-## What it does
-Given a CT angiogram and a binary mask of the abdominal aorta, Arbor finds every artery that leaves that aorta, reporting each as a separate instance with the centre of its opening in physical millimetres, a seed point 5 mm along the vessel, its initial direction, and its lumen radius. It runs in about ten seconds per case on a single laptop core. Furthermore, every detection is drawn on a flattened map of the aortic wall, so a surgeon can see and audit exactly how each decision was made.
+## Project structure
 
-## How we built it
-Arbor is built entirely with classical image processing in Python (NumPy, SciPy, scikit-image), not machine learning in the pipeline. The aortic wall is cut open and flattened into a 2D map, depth down the aorta on one axis and clock position around the wall on the other, which turns branch detection into reading marks on a map.
-
-Since aortic brightness runs from ~85 to 580 HU across patients, a threshold ladder walks down from the supplied lumen until the most separate, plausible openings resolve, and each bright patch touching the wall becomes one branch ostium. Labels then grow outward in strict distance order, keeping branches separate and leaks contained; patches that split into two vessels a few millimetres out are divided and traced back to the wall; and each branch is followed 10 mm to its first bifurcation to measure its seed, direction, and radius. Physiological filters remove implausible candidates, with every refusal carrying a logged reason.
-
-## Challenges we ran into
-With images that were low resolution that with more noise (i.e. having low contrast), our algorithm had a difficult time in identifying the daughter branches, and often overestimated. We solved this by changing the filter for low contrast images, to add nuance and improve accuracy.
+```
+run.py          single-case CLI
+run_all.py      whole dataset + figures
+pipeline.py     end-to-end case processing, all filter thresholds
+aorta.py        mask cleanup, centreline, frames, wall unwrap
+branches.py     contrast window, outward growth, ostium/seed/direction/radius
+bsio.py         NIfTI loading, physical coordinates
+export.py       per-case figures and atlas data
+publish.py      assembles site/ (served on GitHub Pages)
+eval/           scoring, threshold sweeps, miss diagnosis
+site/           the results page
+```

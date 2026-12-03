@@ -28,8 +28,8 @@ def look(num, wanted):
 
     import glob
     import bsio
-    image = glob.glob(f"/home/claude/branchseed/data/subject{num:03d}/orig*.nii")[0]
-    mask = glob.glob(f"/home/claude/branchseed/data/subject{num:03d}/mask*.nii")[0]
+    image = glob.glob(f"{sweep.DATA}/subject{num:03d}/orig*.nii")[0]
+    mask = glob.glob(f"{sweep.DATA}/subject{num:03d}/mask*.nii")[0]
     v, aorta_full = bsio.load_case(image, mask)
     import aorta as ao
     aorta_full = ao.clean_mask(aorta_full)
